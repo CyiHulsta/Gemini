@@ -48,6 +48,7 @@ import { HistoryItemDisplay } from './components/HistoryItemDisplay.js';
 import { ContextSummaryDisplay } from './components/ContextSummaryDisplay.js';
 import { useHistory } from './hooks/useHistoryManager.js';
 import process from 'node:process';
+import * as path from 'path';
 import {
   getErrorMessage,
   type Config,
@@ -107,6 +108,45 @@ const App = ({ config, settings, startupWarnings = [], version }: AppProps) => {
   }, []);
 
   const { history, addItem, clearItems, loadHistory } = useHistory();
+  const sessionPersistence = settings.merged['session.persistence'];
+
+  useEffect(() => {
+    if (sessionPersistence) {
+      const sessionPath = path.join(process.cwd(), '.gemini', 'session.json');
+      if (fs.existsSync(sessionPath)) {
+        const sessionData = fs.readFileSync(sessionPath, 'utf-8');
+        loadHistory(JSON.parse(sessionData));
+      }
+    }
+  }, [sessionPersistence, loadHistory]);
+
+  useEffect(() => {
+    const saveSession = () => {
+      if (sessionPersistence) {
+        const geminiDir = path.join(process.cwd(), '.gemini');
+        if (!fs.existsSync(geminiDir)) {
+          fs.mkdirSync(geminiDir, { recursive: true });
+        }
+        const sessionPath = path.join(geminiDir, 'session.json');
+
+        // Create a serializable version of the history
+        const serializableHistory = history
+          .filter(
+            (item) =>
+              item.type === MessageType.USER || item.type === MessageType.GEMINI,
+          )
+          .map((item) => ({ type: item.type, text: item.text }));
+
+        fs.writeFileSync(sessionPath, JSON.stringify(serializableHistory, null, 2));
+      }
+    };
+
+    process.on('exit', saveSession);
+
+    return () => {
+      process.off('exit', saveSession);
+    };
+  }, [history, sessionPersistence]);
   const {
     consoleMessages,
     handleNewMessage,
