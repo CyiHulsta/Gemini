@@ -57,6 +57,7 @@ import {
   EditorType,
   FlashFallbackEvent,
   logFlashFallback,
+  type Part,
 } from '@google/gemini-cli-core';
 import { validateAuthMethod } from '../config/auth.js';
 import { useLogger } from './hooks/useLogger.js';
@@ -80,6 +81,7 @@ import ansiEscapes from 'ansi-escapes';
 import { OverflowProvider } from './contexts/OverflowContext.js';
 import { ShowMoreLines } from './components/ShowMoreLines.js';
 import { PrivacyNotice } from './privacy/PrivacyNotice.js';
+import { PasteHandler } from './components/PasteHandler.js';
 
 const CTRL_EXIT_PROMPT_DURATION_MS = 1000;
 
@@ -155,6 +157,33 @@ const App = ({ config, settings, startupWarnings = [], version }: AppProps) => {
   const [modelSwitchedFromQuotaError, setModelSwitchedFromQuotaError] =
     useState<boolean>(false);
   const [userTier, setUserTier] = useState<UserTierId | undefined>(undefined);
+  const [inputMode, setInputMode] = useState<'normal' | 'paste'>('normal');
+  const [pastedContent, setPastedContent] = useState<string[]>([]);
+
+  const addPastedContent = useCallback(
+    (content: string) => {
+      console.log('App: Adding pasted content.');
+      setPastedContent((prev) => {
+        const newPastedContent = [...prev, content];
+        const imageCount = newPastedContent.length;
+        const imageText = imageCount > 1 ? 'images' : 'image';
+        addItem(
+          {
+            type: MessageType.INFO,
+            text: `${imageCount} ${imageText} staged. It will be sent with your next prompt.`,
+          },
+          Date.now(),
+        );
+        return newPastedContent;
+      });
+    },
+    [addItem],
+  );
+
+  const clearPastedContent = useCallback(() => {
+    console.log('App: Clearing pasted content.');
+    setPastedContent([]);
+  }, []);
 
   const openPrivacyNotice = useCallback(() => {
     setShowPrivacyNotice(true);
@@ -386,6 +415,8 @@ const App = ({ config, settings, startupWarnings = [], version }: AppProps) => {
     showToolDescriptions,
     setQuittingMessages,
     openPrivacyNotice,
+    setInputMode,
+    clearPastedContent,
   );
   const pendingHistoryItems = [...pendingSlashCommandHistoryItems];
 
@@ -531,11 +562,42 @@ const App = ({ config, settings, startupWarnings = [], version }: AppProps) => {
   const handleFinalSubmit = useCallback(
     (submittedValue: string) => {
       const trimmedValue = submittedValue.trim();
-      if (trimmedValue.length > 0) {
+
+      if (trimmedValue.startsWith('/')) {
         submitQuery(trimmedValue);
+        return;
+      }
+
+      if (pastedContent.length > 0) {
+        const parts: Part[] = [];
+        if (trimmedValue.length > 0) {
+          parts.push({ text: trimmedValue });
+        }
+
+        pastedContent.forEach((content) => {
+          // data:image/jpeg;base64,/9j/4AAQSkZJRg...
+          const match = content.match(/^data:(image\/\w+);base64,(.*)$/);
+          if (match) {
+            const [, mimeType, data] = match;
+            parts.push({
+              inlineData: {
+                mimeType,
+                data,
+              },
+            });
+          }
+        });
+        console.log(`Submitting with ${parts.length} parts.`);
+        submitQuery(parts);
+        setPastedContent([]); // Clear after submission
+      } else {
+        if (trimmedValue.length > 0) {
+          console.log('Submitting simple text query.');
+          submitQuery(trimmedValue);
+        }
       }
     },
-    [submitQuery],
+    [submitQuery, pastedContent],
   );
 
   const logger = useLogger();
@@ -886,6 +948,7 @@ const App = ({ config, settings, startupWarnings = [], version }: AppProps) => {
                       contextFileNames={contextFileNames}
                       mcpServers={config.getMcpServers()}
                       showToolDescriptions={showToolDescriptions}
+                      pastedImageCount={pastedContent.length}
                     />
                   )}
                 </Box>
@@ -915,21 +978,28 @@ const App = ({ config, settings, startupWarnings = [], version }: AppProps) => {
                 </OverflowProvider>
               )}
 
-              {isInputActive && (
-                <InputPrompt
-                  buffer={buffer}
-                  inputWidth={inputWidth}
-                  suggestionsWidth={suggestionsWidth}
-                  onSubmit={handleFinalSubmit}
-                  userMessages={userMessages}
-                  onClearScreen={handleClearScreen}
-                  config={config}
-                  slashCommands={slashCommands}
-                  commandContext={commandContext}
-                  shellModeActive={shellModeActive}
-                  setShellModeActive={setShellModeActive}
-                />
-              )}
+              {isInputActive &&
+                (inputMode === 'paste' ? (
+                  <PasteHandler
+                    onPaste={addPastedContent}
+                    onCancel={() => setInputMode('normal')}
+                    addItem={addItem}
+                  />
+                ) : (
+                  <InputPrompt
+                    buffer={buffer}
+                    inputWidth={inputWidth}
+                    suggestionsWidth={suggestionsWidth}
+                    onSubmit={handleFinalSubmit}
+                    userMessages={userMessages}
+                    onClearScreen={handleClearScreen}
+                    config={config}
+                    slashCommands={slashCommands}
+                    commandContext={commandContext}
+                    shellModeActive={shellModeActive}
+                    setShellModeActive={setShellModeActive}
+                  />
+                ))}
             </>
           )}
 
