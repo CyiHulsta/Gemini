@@ -145,4 +145,49 @@ describe('bfsFileSearch', () => {
     });
     expect(result).toEqual(['/test/subdir1/file1.txt']);
   });
+
+  it('should respect .geminiignore files', async () => {
+    const mockFs = vi.mocked(fsPromises);
+    const mockGitUtils = vi.mocked(gitUtils);
+    // For .geminiignore, git repository status doesn't matter
+    mockGitUtils.isGitRepository.mockReturnValue(false);
+
+    const mockReaddir = mockFs.readdir as unknown as ReaddirWithFileTypes;
+    vi.mocked(mockReaddir).mockImplementation(async (dir) => {
+      if (dir === '/test') {
+        return [
+          createMockDirent('.geminiignore', true),
+          createMockDirent('subdir1', false),
+          createMockDirent('subdir2', false),
+        ];
+      }
+      if (dir === '/test/subdir1') {
+        return [createMockDirent('file1.txt', true)];
+      }
+      if (dir === '/test/subdir2') {
+        return [createMockDirent('file1.txt', true)];
+      }
+      return [];
+    });
+
+    vi.mocked(fs).readFileSync.mockImplementation((path) => {
+      if (path.toString().endsWith('.geminiignore')) {
+        return 'subdir2';
+      }
+      return '';
+    });
+
+    const fileService = new FileDiscoveryService('/test');
+    const result = await bfsFileSearch('/test', {
+      fileName: 'file1.txt',
+      fileService,
+      fileFilter: {
+        respectGitIgnore: true,
+        respectGeminiIgnore: true,
+      },
+    });
+
+    // Should only return the file from subdir1 since subdir2 is in .geminiignore
+    expect(result).toEqual(['/test/subdir1/file1.txt']);
+  });
 });
