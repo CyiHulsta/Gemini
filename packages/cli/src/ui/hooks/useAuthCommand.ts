@@ -55,7 +55,9 @@ export const useAuthCommand = (
     async (authType: AuthType | undefined, scope: SettingScope) => {
       if (authType) {
         await clearCachedCredentialFile();
-        settings.setValue(scope, 'selectedAuthType', authType);
+
+        settings.setValue(scope, 'selectedAuthType', authType as AuthType);
+
         if (authType === AuthType.LOGIN_WITH_GOOGLE && config.getNoBrowser()) {
           runExitCleanup();
           console.log(
@@ -67,6 +69,7 @@ Logging in with Google... Please restart Gemini CLI to continue.
           );
           process.exit(0);
         }
+
       }
       setIsAuthDialogOpen(false);
       setAuthError(null);

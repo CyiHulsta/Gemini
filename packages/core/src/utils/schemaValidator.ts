@@ -5,9 +5,9 @@
  */
 
 import { Schema } from '@google/genai';
-import * as ajv from 'ajv';
-
-const ajValidator = new ajv.Ajv();
+import AjvPkg from 'ajv';
+const Ajv = (AjvPkg as any).default || AjvPkg;
+const ajValidator = new Ajv();
 
 /**
  * Simple utility to validate objects against JSON Schemas
